@@ -1,56 +1,67 @@
 import streamlit as st
-from openai import OpenAI
+from google import genai
+import time
 
 # Show title and description.
-st.title("💬 Image Generation App")
+st.set_page_config(page_title="Gemini Chatbot App", page_icon="💬", layout="centered")
+st.title("💬 Gemini Conversational App")
 st.write(
-    "This is a simple chatbot that uses OpenAI's gpt-image-2.5-flare model to generate images. "
-    "To use this app, you need to provide an OpenAI API key, which you can get [here](https://platform.openai.com/account/api-keys). "
-    "You can also learn how to build this app step by step by [following our tutorial](https://docs.streamlit.io/develop/tutorials/llms/build-conversational-apps)."
+    "This is a simple chatbot that uses Google's latest Gemini 3.5 Flash model. "
+    "To use this app, you need to provide a Gemini API key, which you can get "
+    "[here](https://aistudio.google.com/app/u/1/api-keys)."
 )
 
-# Ask user for their OpenAI API key via `st.text_input`.
-# Alternatively, you can store the API key in `./.streamlit/secrets.toml` and access it
-# via `st.secrets`, see https://docs.streamlit.io/develop/concepts/connections/secrets-management
-openai_api_key = st.text_input("OpenAI API Key", type="password")
-if not openai_api_key:
-    st.info("Please add your OpenAI API key to continue.", icon="🗝️")
+# Ask user for their Gemini API key
+gemini_api_key = st.text_input("Gemini API Key", type="password")
+
+if not gemini_api_key:
+    st.info("Please add your Gemini API key to continue.", icon="🗝️")
 else:
+    # 1. Initialize the official Google GenAI Client
+    if "gemini_client" not in st.session_state:
+        st.session_state.gemini_client = genai.Client(api_key=gemini_api_key)
 
-    # Create an OpenAI client.
-    client = OpenAI(api_key=openai_api_key)
+    # 2. Initialize or retrieve the Gemini Chat Session
+    # Using chats.create handles conversational memory automatically for you.
+    if "chat_session" not in st.session_state:
+        st.session_state.chat_session = st.session_state.gemini_client.chats.create(
+            model="gemini-3.5-flash"
+        )
 
-    # Create a session state variable to store the chat messages. This ensures that the
-    # messages persist across reruns.
+    # 3. Create a session state variable to store display history for UI rendering
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
-    # Display the existing chat messages via `st.chat_message`.
+    # Display existing chat messages in the UI
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    # Create a chat input field to allow the user to enter a message. This will display
-    # automatically at the bottom of the page.
-    if prompt := st.chat_input("What is up?"):
-
-        # Store and display the current prompt.
+    # 4. Handle Chat Input
+    if prompt := st.chat_input("What would you like to ask?"):
+        
+        # Display user message
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Generate a response using the OpenAI API.
-        stream = client.chat.completions.create(
-            model="gpt-image-2.5-flare",
-            messages=[
-                {"role": m["role"], "content": m["content"]}
-                for m in st.session_state.messages
-            ],
-            stream=True,
-        )
-
-        # Stream the response to the chat using `st.write_stream`, then store it in 
-        # session state.
+        # Generate streamed response using send_message_stream on the chat session
         with st.chat_message("assistant"):
-            response = st.write_stream(stream)
-        st.session_state.messages.append({"role": "assistant", "content": response})
+            try:
+                # Initiate stream
+                response_stream = st.session_state.chat_session.send_message_stream(prompt)
+                
+                # Define a generator helper to feed chunks directly into st.write_stream
+                def stream_generator():
+                    for chunk in response_stream:
+                        yield chunk.text
+
+                # Render stream live in UI
+                full_response = st.write_stream(stream_generator())
+                
+            except Exception as e:
+                full_response = f"An error occurred while connecting to the Gemini API: {e}"
+                st.error(full_response)
+
+            # Store final assistant response in history
+            st.session_state.messages.append({"role": "assistant", "content": full_response})
