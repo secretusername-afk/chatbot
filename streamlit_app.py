@@ -59,7 +59,7 @@ else:
                     try:
                         # Call the dedicated image generation endpoint
                         response = st.session_state.gemini_client.models.generate_images(
-                            model='imagen-3.0-generate-002',
+                            model='gemini-nano-banana-2.1',
                             prompt=prompt,
                             config=types.GenerateImagesConfig(
                                 number_of_images=1,
